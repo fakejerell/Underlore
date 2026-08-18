@@ -346,4 +346,13 @@ export class CanvasRenderer {
       y: (worldY - startY) * SCALED_TILE,
     };
   }
+
+  screenToWorld(screenX, screenY) {
+    const startX = Math.floor(this.cameraX - this.viewportW / 2);
+    const startY = Math.floor(this.cameraY - this.viewportH / 2);
+    return {
+      x: startX + Math.floor(screenX / SCALED_TILE),
+      y: startY + Math.floor(screenY / SCALED_TILE),
+    };
+  }
 }
