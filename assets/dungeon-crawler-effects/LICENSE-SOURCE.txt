@@ -1,0 +1,12 @@
+Simple Dungeon Crawler 16x16 Pixel Pack v1.1 — effects subset
+Creator: o_lobster
+Source: https://o-lobster.itch.io/simple-dungeon-crawler-16x16-pixel-pack
+License: Creative Commons Zero v1.0 Universal (CC0 1.0)
+License URL: https://creativecommons.org/publicdomain/zero/1.0/
+
+Source-page verification performed 2026-08-18. The page identifies the asset license as "Creative Commons Zero v1.0 Universal." The downloaded archive's README credits o_lobster and links to https://o-lobster.itch.io/.
+
+Local changes: Only slash, hit, explosion, and enemy-death effect PNGs were copied. Filenames and pixels were not modified. Runtime presentation scales and animates these images.
+
+Attribution is not required by CC0. Voluntary credit:
+"Simple Dungeon Crawler by o_lobster — CC0 1.0"

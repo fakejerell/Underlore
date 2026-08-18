@@ -19,7 +19,7 @@ npm run verify    # asset/server/content/negative-control checks
 
 ## Implemented
 
-- **Sprite-based RPG presentation** using 132 vendored Kenney Tiny Dungeon tiles (CC0): characters, monsters, terrain, loot, equipment, and dungeon features.
+- **Animated CC0 sprite presentation** using DungeonTileset II by 0x72 as the coherent primary art language and o_lobster combat effects: 334 locally vendored PNGs, 191 machine-checked runtime references, natural-aspect bottom anchoring, depth-tiered enemies, wall autotiling, eight stable floor variations, animated hero/monsters/features, props, hit/slash/death effects, lighting, particles, screen shake, damage numbers, and an in-world HUD.
 - **Readable 17×13 camera viewport** replaces the original full-map ASCII wall; unseen/remembered/visible states remain distinct.
 - **RPG HUD** with portrait, level/renown, health and XP bars, attack/defense/sight stats, equipment slots, item cards, ten-stage quest tracker, enemy health bars, and Hall of Lost Readers.
 - **Guided onboarding** explains movement, combat, equipment, and the objective; mobile directional controls support touch play.
@@ -63,11 +63,11 @@ Completions: 1214/10000 (12.14%). Floor-1 death is below 5%; floor-10 completion
 
 ## Verification evidence
 
-- `npm test`: 7 tests passed; 0 failed.
-- Tests cover content thresholds, bounded deterministic dice, 50 generated maps, deterministic replay, equipment/consumables, NPC consequences, and permadeath.
-- Real browser verification at 1470×802 confirmed 221 rendered viewport tiles, valid sprite/portrait image dimensions, populated RPG stats/quest UI, working onboarding dialog, keyboard movement, live rerender, and no undefined resource requests.
-- Vendored art audit: 132 Kenney Tiny Dungeon PNG tiles; `LICENSE.txt` confirms Creative Commons Zero (CC0), free for commercial use and redistribution.
-- `npm run verify`: 7 checks passed.
+- `npm test`: 8 tests passed; 0 failed.
+- Tests cover content thresholds, bounded deterministic dice, 50 generated maps, deterministic replay, equipment/consumables, NPC consequences, permadeath, and full-health event feedback.
+- Real browser verification confirmed 183 primary art resources and 10 combat-effect resources loaded, zero legacy Kenney runtime resources, zero failed resources, changing canvas hashes across animation frames, 115,506 visible canvas pixels, populated in-world HUD, keyboard movement, overlay panels, and live rerender.
+- Vendored active-art audit: 297 DungeonTileset II PNGs plus 21 o_lobster effect PNGs, with source-page CC0 license records stored locally. Legacy Kenney CC0 art remains for provenance/rollback.
+- `npm run verify`: 8 checks passed, including a 191-path sprite-manifest assertion with zero missing assets.
 - Verifier constructs 100 seeded games, checks browser assets, boots the real HTTP server, fetches UI/modules, and runs a deliberate path-traversal negative control (expected 404).
 
 ## Known gaps

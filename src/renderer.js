@@ -1,358 +1,288 @@
-// Canvas renderer for Underlore — replaces DOM tile grid
-import {TILE, TILE_GLYPH} from './data.js';
+// Underlore canvas scene — animated, bottom-anchored CC0 sprites with layered dungeon depth.
+import {TILE} from './data.js';
+import {SPRITES, allSpritePaths} from './sprites.js';
 
-const TILE_SIZE = 16; // base sprite size
-const SCALE = 3;      // render scale (48px tiles)
-const SCALED_TILE = TILE_SIZE * SCALE;
+const BASE = 16;
+const SCALE = 3;
+const CELL = BASE * SCALE;
+const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+const hash2 = (x, y, seed = 0) => {
+  let h = Math.imul(x ^ seed, 374761393) + Math.imul(y ^ (seed >>> 8), 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return (h ^ (h >>> 16)) >>> 0;
+};
 
 export class CanvasRenderer {
-  constructor(game, canvasElement) {
+  constructor(game, canvas) {
     this.game = game;
-    this.canvas = canvasElement;
-    this.ctx = canvasElement.getContext('2d', {alpha: false});
-    this.ctx.imageSmoothingEnabled = false; // crisp pixels
-    
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d', {alpha: false});
+    this.ctx.imageSmoothingEnabled = false;
     this.viewportW = 17;
     this.viewportH = 13;
-    this.canvas.width = this.viewportW * SCALED_TILE;
-    this.canvas.height = this.viewportH * SCALED_TILE;
-    
-    // Asset loading
-    this.tiles = {};
-    this.loadQueue = [];
+    canvas.width = this.viewportW * CELL;
+    canvas.height = this.viewportH * CELL;
+
+    this.images = new Map();
     this.loaded = false;
-    
-    // Animation state
-    this.frame = 0;
-    this.animSpeed = 8; // frames per animation step
-    
-    // Camera
-    this.cameraX = game.player.x;
-    this.cameraY = game.player.y;
-    this.targetCameraX = game.player.x;
-    this.targetCameraY = game.player.y;
-    
-    // Visual effects
-    this.particles = [];
-    this.damageNumbers = [];
-    this.shakeAmount = 0;
-    this.lastPlayerHp = game.player.hp;
-    this.lastMonsterCount = game.monsters.length;
+    this.loadError = null;
     this.time = 0;
-    
+    this.lastTime = performance.now();
+    this.cameraX = this.targetCameraX = game.player.x;
+    this.cameraY = this.targetCameraY = game.player.y;
+    this.shake = 0;
+    this.particles = [];
+    this.floaters = [];
+    this.spriteFx = [];
+    this.moveUntil = 0;
+    this.lastPlayerHp = game.player.hp;
+    this.previousMonsters = new Map(game.monsters.map(m => [m.id, {x:m.x, y:m.y, hp:m.hp}]));
     this.loadAssets();
   }
-  
-  loadAssets() {
-    const assetPath = 'assets/kenney-tiny-dungeon/tiles/';
-    const tileMap = {
-      // Terrain
-      [TILE.WALL]: 36,
-      [TILE.FLOOR]: 48,
-      [TILE.DOOR]: 46,
-      [TILE.STAIRS_DOWN]: 79,
-      [TILE.STAIRS_UP]: 78,
-      [TILE.FOUNTAIN]: 66,
-      [TILE.ALTAR]: 56,
-      // Entities (will expand with animation frames)
-      hero: [6],
-      monsters: [12, 14, 18, 19, 20, 29, 41, 69, 83, 9, 10],
-      weapon: 62,
-      armor: 32,
-      consumable: 66,
-      artifact: 54,
-    };
-    
-    const loadImage = (key, index) => {
-      return new Promise((resolve, reject) => {
+
+  async loadAssets() {
+    try {
+      await Promise.all(allSpritePaths().map(path => new Promise((resolve, reject) => {
         const img = new Image();
-        img.onload = () => resolve({key, index, img});
-        img.onerror = reject;
-        img.src = `${assetPath}tile_${String(index).padStart(4, '0')}.png`;
-      });
-    };
-    
-    // Load all terrain tiles
-    const promises = [];
-    for (const [tileType, index] of Object.entries(tileMap)) {
-      if (Array.isArray(index)) {
-        index.forEach(idx => promises.push(loadImage(tileType, idx)));
-      } else {
-        promises.push(loadImage(tileType, index));
-      }
-    }
-    
-    Promise.all(promises).then(results => {
-      results.forEach(({key, index, img}) => {
-        // hero/monsters are sprite collections; terrain/items are single images
-        if (key === 'hero' || key === 'monsters') {
-          if (!this.tiles[key]) this.tiles[key] = [];
-          this.tiles[key].push(img);
-        } else {
-          this.tiles[key] = img;
-        }
-      });
+        img.onload = () => { this.images.set(path, img); resolve(); };
+        img.onerror = () => reject(new Error(`Failed to load ${path}`));
+        img.src = path;
+      })));
       this.loaded = true;
-      console.log('Canvas assets loaded:', Object.keys(this.tiles).length, 'types');
-    }).catch(err => {
-      console.error('Failed to load canvas assets:', err);
-    });
-  }
-  
-  render() {
-    if (!this.loaded) return;
-    
-    this.frame++;
-    this.time += 0.016;
-    this.updateCamera();
-    this.updateEffects();
-    this.detectCombatEffects();
-    
-    const {ctx, viewportW, viewportH} = this;
-    const player = this.game.player;
-    
-    // Center camera on player
-    this.targetCameraX = player.x;
-    this.targetCameraY = player.y;
-    
-    // Screen shake
-    const shakeX = this.shakeAmount > 0 ? (Math.random() - 0.5) * this.shakeAmount : 0;
-    const shakeY = this.shakeAmount > 0 ? (Math.random() - 0.5) * this.shakeAmount : 0;
-    this.shakeAmount *= 0.88;
-    if (this.shakeAmount < 0.1) this.shakeAmount = 0;
-    
-    ctx.save();
-    ctx.translate(shakeX, shakeY);
-    
-    // Clear with atmospheric gradient
-    const bg = ctx.createRadialGradient(
-      this.canvas.width / 2, this.canvas.height / 2, 0,
-      this.canvas.width / 2, this.canvas.height / 2, this.canvas.width * 0.7
-    );
-    bg.addColorStop(0, '#1a1318');
-    bg.addColorStop(1, '#060507');
-    ctx.fillStyle = bg;
-    ctx.fillRect(-10, -10, this.canvas.width + 20, this.canvas.height + 20);
-    
-    // Calculate visible tile range
-    const startX = Math.floor(this.cameraX - viewportW / 2);
-    const startY = Math.floor(this.cameraY - viewportH / 2);
-    
-    // Render tiles
-    for (let vy = 0; vy < viewportH; vy++) {
-      for (let vx = 0; vx < viewportW; vx++) {
-        const worldX = startX + vx;
-        const worldY = startY + vy;
-        const key = `${worldX},${worldY}`;
-        
-        const screenX = vx * SCALED_TILE;
-        const screenY = vy * SCALED_TILE;
-        
-        const visible = this.game.visible.has(key);
-        const explored = this.game.explored.has(key);
-        
-        if (!explored) {
-          // Unseen
-          ctx.fillStyle = '#080708';
-          ctx.fillRect(screenX, screenY, SCALED_TILE, SCALED_TILE);
-          continue;
-        }
-        
-        // Render terrain
-        const terrain = this.game.tile(worldX, worldY);
-        this.drawTile(terrain, screenX, screenY, visible ? 1.0 : 0.3);
-        
-        if (!visible) continue;
-        
-        // Render entities
-        if (worldX === player.x && worldY === player.y) {
-          this.drawSprite(this.tiles.hero[0], screenX, screenY);
-        } else {
-          const monster = this.game.monsters.find(m => m.x === worldX && m.y === worldY);
-          if (monster) {
-            const monsterIndex = Number(monster.id.split('_')[1]) % this.tiles.monsters.length;
-            this.drawSprite(this.tiles.monsters[monsterIndex], screenX, screenY);
-            
-            // Health bar
-            const hpPct = monster.hp / (5 + this.game.depth * 3);
-            this.drawHealthBar(screenX, screenY, hpPct);
-          } else {
-            const item = this.game.items.find(i => i.x === worldX && i.y === worldY);
-            if (item) {
-              const itemSprite = this.tiles[item.kind] || this.tiles.artifact;
-              this.drawSprite(itemSprite, screenX, screenY);
-            } else if (this.game.npc?.x === worldX && this.game.npc?.y === worldY) {
-              this.drawSprite(this.tiles.monsters[1], screenX, screenY); // NPC placeholder
-            }
-          }
-        }
-      }
+    } catch (err) {
+      this.loadError = err;
+      console.error(err);
     }
-    
-    // Atmospheric lighting overlay
-    this.drawLighting();
-    
-    // Draw particles and damage numbers on top
-    this.drawEffects();
-    
-    ctx.restore();
-  }
-  
-  detectCombatEffects() {
-    // Player took damage
-    if (this.game.player.hp < this.lastPlayerHp) {
-      const dmg = this.lastPlayerHp - this.game.player.hp;
-      this.spawnDamage(this.game.player.x, this.game.player.y, dmg, '#ff6b5f');
-      this.spawnParticles(this.game.player.x, this.game.player.y, '#b94542', 12);
-      this.shakeAmount = 8;
-    }
-    this.lastPlayerHp = this.game.player.hp;
-    
-    // Monster died
-    if (this.game.monsters.length < this.lastMonsterCount) {
-      this.spawnParticles(this.game.player.x, this.game.player.y, '#d3a85e', 20);
-      this.shakeAmount = 5;
-    }
-    this.lastMonsterCount = this.game.monsters.length;
-  }
-  
-  spawnParticles(worldX, worldY, color, count = 10) {
-    const pos = this.worldToScreen(worldX, worldY);
-    for (let i = 0; i < count; i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const speed = 1 + Math.random() * 3;
-      this.particles.push({
-        x: pos.x + SCALED_TILE / 2,
-        y: pos.y + SCALED_TILE / 2,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - 1,
-        life: 1,
-        color,
-        size: 2 + Math.random() * 4,
-      });
-    }
-  }
-  
-  spawnDamage(worldX, worldY, amount, color) {
-    const pos = this.worldToScreen(worldX, worldY);
-    this.damageNumbers.push({
-      x: pos.x + SCALED_TILE / 2,
-      y: pos.y + 10,
-      amount,
-      color,
-      life: 1,
-    });
-  }
-  
-  updateEffects() {
-    for (const p of this.particles) {
-      p.x += p.vx;
-      p.y += p.vy;
-      p.vy += 0.08;
-      p.life -= 0.025;
-    }
-    this.particles = this.particles.filter(p => p.life > 0);
-    
-    for (const d of this.damageNumbers) {
-      d.y -= 0.7;
-      d.life -= 0.018;
-    }
-    this.damageNumbers = this.damageNumbers.filter(d => d.life > 0);
-  }
-  
-  drawEffects() {
-    const ctx = this.ctx;
-    for (const p of this.particles) {
-      ctx.globalAlpha = p.life;
-      ctx.fillStyle = p.color;
-      ctx.fillRect(p.x, p.y, p.size, p.size);
-    }
-    ctx.globalAlpha = 1;
-    
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 18px ui-sans-serif';
-    for (const d of this.damageNumbers) {
-      ctx.globalAlpha = d.life;
-      ctx.strokeStyle = '#1a0a0a';
-      ctx.lineWidth = 3;
-      ctx.strokeText(`−${d.amount}`, d.x, d.y);
-      ctx.fillStyle = d.color;
-      ctx.fillText(`−${d.amount}`, d.x, d.y);
-    }
-    ctx.globalAlpha = 1;
-  }
-  
-  drawLighting() {
-    const ctx = this.ctx;
-    const centerX = this.canvas.width / 2;
-    const centerY = this.canvas.height / 2;
-    const radius = SCALED_TILE * 7;
-    
-    const gradient = ctx.createRadialGradient(centerX, centerY, radius * 0.25, centerX, centerY, radius);
-    gradient.addColorStop(0, 'rgba(255, 190, 100, 0.04)');
-    gradient.addColorStop(0.55, 'rgba(20, 12, 18, 0.08)');
-    gradient.addColorStop(1, 'rgba(3, 2, 4, 0.72)');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    
-    // Flickering torch glow around player
-    const flicker = Math.sin(this.time * 4.7) * 8 + Math.sin(this.time * 7.3) * 4;
-    const glow = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, SCALED_TILE * 2.5 + flicker);
-    glow.addColorStop(0, 'rgba(255, 165, 75, 0.12)');
-    glow.addColorStop(1, 'rgba(255, 120, 50, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-  }
-  
-  drawTile(tileType, x, y, alpha = 1.0) {
-    const sprite = this.tiles[tileType];
-    if (!sprite) return;
-    
-    this.ctx.globalAlpha = alpha;
-    this.ctx.drawImage(sprite, x, y, SCALED_TILE, SCALED_TILE);
-    this.ctx.globalAlpha = 1.0;
-  }
-  
-  drawSprite(img, x, y) {
-    if (!img) return;
-    this.ctx.drawImage(img, x, y, SCALED_TILE, SCALED_TILE);
-  }
-  
-  drawHealthBar(x, y, pct) {
-    const barW = SCALED_TILE * 0.8;
-    const barH = 4;
-    const barX = x + (SCALED_TILE - barW) / 2;
-    const barY = y + SCALED_TILE - 6;
-    
-    this.ctx.fillStyle = '#2b1a1a';
-    this.ctx.fillRect(barX, barY, barW, barH);
-    
-    this.ctx.fillStyle = pct > 0.5 ? '#72b99d' : pct > 0.25 ? '#d3a85e' : '#b94542';
-    this.ctx.fillRect(barX, barY, barW * Math.max(0, Math.min(1, pct)), barH);
-  }
-  
-  updateCamera() {
-    // Smooth lerp
-    const lerp = 0.15;
-    this.cameraX += (this.targetCameraX - this.cameraX) * lerp;
-    this.cameraY += (this.targetCameraY - this.cameraY) * lerp;
-  }
-  
-  worldToScreen(worldX, worldY) {
-    const startX = Math.floor(this.cameraX - this.viewportW / 2);
-    const startY = Math.floor(this.cameraY - this.viewportH / 2);
-    return {
-      x: (worldX - startX) * SCALED_TILE,
-      y: (worldY - startY) * SCALED_TILE,
-    };
   }
 
-  screenToWorld(screenX, screenY) {
-    const startX = Math.floor(this.cameraX - this.viewportW / 2);
-    const startY = Math.floor(this.cameraY - this.viewportH / 2);
-    return {
-      x: startX + Math.floor(screenX / SCALED_TILE),
-      y: startY + Math.floor(screenY / SCALED_TILE),
-    };
+  image(path) { return this.images.get(path); }
+  frame(paths, fps = 5, phase = 0) {
+    if (!Array.isArray(paths)) return paths;
+    return paths[Math.floor(this.time * fps + phase) % paths.length];
   }
+
+  // Called once per successful player turn. Captures action-local feedback accurately.
+  notifyAction(result, before) {
+    this.moveUntil = this.time + 0.16;
+    const afterMonsters = new Map(this.game.monsters.map(m => [m.id, m]));
+    for (const [id, old] of before.monsters) {
+      const now = afterMonsters.get(id);
+      if (!now) {
+        this.spawnSpriteFx(old.x, old.y, SPRITES.fx.death, 11);
+        this.spawnParticles(old.x, old.y, '#d2a35d', 18);
+        this.shake = Math.max(this.shake, 5);
+      } else if (now.hp < old.hp) {
+        this.spawnSpriteFx(now.x, now.y, SPRITES.fx.slash, 16);
+        this.spawnNumber(now.x, now.y, old.hp - now.hp, '#ffd279');
+        this.spawnParticles(now.x, now.y, '#e04f46', 8);
+        this.shake = Math.max(this.shake, 3);
+      }
+    }
+    if (this.game.player.hp < before.hp) {
+      const damage = before.hp - this.game.player.hp;
+      this.spawnSpriteFx(this.game.player.x, this.game.player.y, SPRITES.fx.hit, 16);
+      this.spawnNumber(this.game.player.x, this.game.player.y, damage, '#ff6b5f');
+      this.spawnParticles(this.game.player.x, this.game.player.y, '#b94542', 12);
+      this.shake = Math.max(this.shake, 8);
+    }
+    if (result?.type === 'descend') {
+      this.cameraX = this.targetCameraX = this.game.player.x;
+      this.cameraY = this.targetCameraY = this.game.player.y;
+      this.spawnParticles(this.game.player.x, this.game.player.y, '#78a8bd', 30);
+    }
+    this.lastPlayerHp = this.game.player.hp;
+    this.previousMonsters = afterMonsters;
+  }
+
+  render(now = performance.now()) {
+    const dt = clamp((now - this.lastTime) / 1000, 0, .05);
+    this.lastTime = now;
+    this.time += dt;
+    if (!this.loaded) { this.drawLoading(); return; }
+
+    this.targetCameraX = this.game.player.x;
+    this.targetCameraY = this.game.player.y;
+    const camEase = 1 - Math.pow(.001, dt);
+    this.cameraX += (this.targetCameraX - this.cameraX) * camEase;
+    this.cameraY += (this.targetCameraY - this.cameraY) * camEase;
+    this.updateEffects(dt);
+
+    const ctx = this.ctx;
+    const sx = this.shake > .1 ? (Math.random() - .5) * this.shake : 0;
+    const sy = this.shake > .1 ? (Math.random() - .5) * this.shake : 0;
+    this.shake *= Math.pow(.01, dt);
+    ctx.save();
+    ctx.translate(Math.round(sx), Math.round(sy));
+    ctx.fillStyle = '#050407';
+    ctx.fillRect(-12, -12, this.canvas.width + 24, this.canvas.height + 24);
+
+    const start = this.viewStart();
+    // Layer 1: terrain and ambient decoration.
+    for (let vy = 0; vy < this.viewportH; vy++) for (let vx = 0; vx < this.viewportW; vx++) {
+      const wx = start.x + vx, wy = start.y + vy, x = vx * CELL, y = vy * CELL;
+      const key = `${wx},${wy}`;
+      if (!this.game.explored.has(key)) { this.fillVoid(x, y); continue; }
+      const visible = this.game.visible.has(key);
+      this.drawTerrain(wx, wy, x, y, visible ? 1 : .26);
+      if (visible) this.drawDecoration(wx, wy, x, y);
+    }
+
+    // Layer 2: entities sorted by feet position.
+    const entities = [];
+    for (const m of this.game.monsters) if (this.game.visible.has(`${m.x},${m.y}`)) entities.push({kind:'monster', y:m.y, value:m});
+    for (const item of this.game.items) if (this.game.visible.has(`${item.x},${item.y}`)) entities.push({kind:'item', y:item.y, value:item});
+    if (this.game.npc && this.game.visible.has(`${this.game.npc.x},${this.game.npc.y}`)) entities.push({kind:'npc', y:this.game.npc.y, value:this.game.npc});
+    entities.push({kind:'player', y:this.game.player.y, value:this.game.player});
+    entities.sort((a,b) => a.y - b.y || (a.kind === 'player' ? 1 : -1));
+    for (const entity of entities) this.drawEntity(entity, start);
+
+    this.drawLighting();
+    this.drawEffects();
+    this.drawVignette();
+    ctx.restore();
+  }
+
+  drawLoading() {
+    const ctx = this.ctx;
+    ctx.fillStyle = '#080609'; ctx.fillRect(0,0,this.canvas.width,this.canvas.height);
+    ctx.fillStyle = this.loadError ? '#e16b59' : '#bfa77f';
+    ctx.font = '16px Georgia'; ctx.textAlign = 'center';
+    ctx.fillText(this.loadError ? 'The archive could not be illuminated.' : 'Lighting the archive…', this.canvas.width/2, this.canvas.height/2);
+  }
+
+  fillVoid(x,y) {
+    const h = hash2(x/CELL, y/CELL, this.game.seed);
+    this.ctx.fillStyle = h % 7 === 0 ? '#09070a' : '#060507';
+    this.ctx.fillRect(x,y,CELL,CELL);
+  }
+
+  drawTerrain(wx, wy, x, y, alpha) {
+    const tile = this.game.tile(wx, wy);
+    let path;
+    if (tile === TILE.WALL) path = this.wallSprite(wx, wy);
+    else if (tile === TILE.DOOR) path = SPRITES.doorClosed;
+    else if (tile === TILE.STAIRS_DOWN) path = SPRITES.stairs;
+    else if (tile === TILE.STAIRS_UP) path = SPRITES.floorLadder;
+    else if (tile === TILE.FOUNTAIN) path = this.frame(SPRITES.wall.fountain, 4, hash2(wx,wy)%3);
+    else path = SPRITES.floors[hash2(wx, wy, this.game.seed) % SPRITES.floors.length];
+    this.drawCell(path, x, y, alpha);
+    // Altars get a subtle item-like relic on the floor.
+    if (tile === TILE.ALTAR) this.drawAnchored(SPRITES.flasks[(wx + wy) & 7], x, y, alpha, .92);
+  }
+
+  wallSprite(x,y) {
+    const wall = (dx,dy) => this.game.tile(x+dx,y+dy) === TILE.WALL;
+    const up=wall(0,-1), down=wall(0,1), left=wall(-1,0), right=wall(1,0);
+    if (!up && !left) return SPRITES.wall.top_left;
+    if (!up && !right) return SPRITES.wall.top_right;
+    if (!up) return SPRITES.wall.top_mid;
+    if (!left) return SPRITES.wall.left;
+    if (!right) return SPRITES.wall.right;
+    if (!down && !left) return SPRITES.wall.edge_top_left;
+    if (!down && !right) return SPRITES.wall.edge_top_right;
+    return SPRITES.wall.mid;
+  }
+
+  drawDecoration(wx,wy,x,y) {
+    if (this.game.tile(wx,wy) !== TILE.FLOOR) return;
+    const h=hash2(wx,wy,this.game.seed ^ (this.game.depth*104729));
+    // Sparse, deterministic, purely visual props. Center corridors stay readable.
+    if (h % 173 === 0) this.drawAnchored(SPRITES.skull,x,y,.72,.7);
+    else if (h % 211 === 0) this.drawAnchored(SPRITES.crate,x,y,.78,.82);
+    else if (h % 257 === 0) this.drawAnchored(SPRITES.coin[(h>>>8)%4],x,y,.8,.65);
+  }
+
+  drawEntity(entity, start) {
+    const v=entity.value, x=(v.x-start.x)*CELL, y=(v.y-start.y)*CELL;
+    if (entity.kind === 'player') {
+      const moving=this.time<this.moveUntil;
+      const path=this.frame(moving?SPRITES.hero.run:SPRITES.hero.idle,moving?10:4);
+      this.drawShadow(x,y,.62);
+      this.drawAnchored(path,x,y,1,1.18, moving ? Math.sin(this.time*32)*1.5 : Math.sin(this.time*4)*.7);
+      this.drawSelectionRing(x,y);
+    } else if (entity.kind === 'monster') {
+      const family=this.enemyFamily(v);
+      const path=this.frame(family,4,hash2(v.x,v.y)%4);
+      this.drawShadow(x,y,.52);
+      this.drawAnchored(path,x,y,1,1.1,Math.sin(this.time*4+v.x)*.8);
+      const maxHp=v.maxHp||v.hp;
+      this.drawHealthBar(x,y,v.hp / Math.max(1,maxHp));
+    } else if (entity.kind === 'npc') {
+      const family=SPRITES.npcs[(this.game.depth-1)%SPRITES.npcs.length];
+      this.drawShadow(x,y,.5);
+      this.drawAnchored(this.frame(family,3),x,y,1,1.12,Math.sin(this.time*3)*.7);
+      this.drawNpcMarker(x,y);
+    } else {
+      const path=this.itemPath(v);
+      const bob=Math.sin(this.time*4+v.x)*2-2;
+      this.drawGlow(x+CELL/2,y+CELL/2,'rgba(104,217,187,.22)',CELL*.65);
+      this.drawAnchored(path,x,y,1,.9,bob);
+    }
+  }
+
+  enemyFamily(m) {
+    const id=Number(String(m.id).split('_').pop())||0;
+    const tier=Math.floor((this.game.depth-1)/2);
+    const index=clamp(tier*3 + (id%5),0,SPRITES.enemies.length-1);
+    return SPRITES.enemies[index];
+  }
+  itemPath(item) {
+    if (item.kind==='weapon') return SPRITES.weaponIcons[hash2(item.x,item.y,this.game.seed)%SPRITES.weaponIcons.length];
+    if (item.kind==='consumable') return SPRITES.flasks[hash2(item.x,item.y,this.game.seed)%SPRITES.flasks.length];
+    return SPRITES.item[item.kind] || SPRITES.item.artifact;
+  }
+
+  drawCell(path,x,y,alpha=1) {
+    const img=this.image(path); if(!img)return;
+    this.ctx.globalAlpha=alpha;
+    this.ctx.drawImage(img,x,y,CELL,CELL);
+    this.ctx.globalAlpha=1;
+  }
+  drawAnchored(path,x,y,alpha=1,scale=1,bob=0) {
+    const img=this.image(path); if(!img)return;
+    const w=img.naturalWidth*SCALE*scale, h=img.naturalHeight*SCALE*scale;
+    const dx=Math.round(x+(CELL-w)/2), dy=Math.round(y+CELL-h+bob);
+    this.ctx.globalAlpha=alpha;
+    this.ctx.drawImage(img,dx,dy,w,h);
+    this.ctx.globalAlpha=1;
+  }
+  drawShadow(x,y,size=.6) {
+    const ctx=this.ctx; ctx.save(); ctx.globalAlpha=.42; ctx.fillStyle='#000';
+    ctx.beginPath(); ctx.ellipse(x+CELL/2,y+CELL-5,CELL*size/2,5,0,0,Math.PI*2); ctx.fill(); ctx.restore();
+  }
+  drawSelectionRing(x,y) {
+    const ctx=this.ctx; ctx.save(); ctx.globalAlpha=.45+Math.sin(this.time*4)*.12; ctx.strokeStyle='#efbb68'; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.ellipse(x+CELL/2,y+CELL-5,CELL*.34,7,0,0,Math.PI*2); ctx.stroke(); ctx.restore();
+  }
+  drawNpcMarker(x,y) {
+    const ctx=this.ctx; ctx.save(); ctx.font='bold 16px Georgia';ctx.textAlign='center';ctx.fillStyle='#e2b96d';ctx.shadowColor='#000';ctx.shadowBlur=4;ctx.fillText('!',x+CELL/2,y-5+Math.sin(this.time*4)*2);ctx.restore();
+  }
+  drawHealthBar(x,y,pct) {
+    const ctx=this.ctx,w=CELL*.72,bx=x+(CELL-w)/2,by=y+CELL-3;
+    ctx.fillStyle='#16090b';ctx.fillRect(bx,by,w,4);ctx.fillStyle=pct>.5?'#72b99d':pct>.25?'#d3a85e':'#c74e48';ctx.fillRect(bx+1,by+1,(w-2)*clamp(pct,0,1),2);
+  }
+  drawGlow(cx,cy,color,r) {const g=this.ctx.createRadialGradient(cx,cy,0,cx,cy,r);g.addColorStop(0,color);g.addColorStop(1,'rgba(0,0,0,0)');this.ctx.fillStyle=g;this.ctx.fillRect(cx-r,cy-r,r*2,r*2);}
+
+  spawnSpriteFx(wx,wy,frames,fps=12){this.spriteFx.push({wx,wy,frames,fps,age:0,duration:frames.length/fps});}
+  spawnNumber(wx,wy,n,color){this.floaters.push({wx,wy,n,color,age:0});}
+  spawnParticles(wx,wy,color,count){for(let i=0;i<count;i++){const a=Math.random()*Math.PI*2,s=30+Math.random()*90;this.particles.push({wx,wy,ox:CELL/2,oy:CELL/2,vx:Math.cos(a)*s,vy:Math.sin(a)*s-45,age:0,life:.35+Math.random()*.35,color,size:2+Math.random()*3});}}
+  updateEffects(dt){for(const p of this.particles){p.age+=dt;p.ox+=p.vx*dt;p.oy+=p.vy*dt;p.vy+=180*dt;}this.particles=this.particles.filter(p=>p.age<p.life);for(const f of this.floaters)f.age+=dt;this.floaters=this.floaters.filter(f=>f.age<.8);for(const f of this.spriteFx)f.age+=dt;this.spriteFx=this.spriteFx.filter(f=>f.age<f.duration);}
+  drawEffects(){
+    const ctx=this.ctx,start=this.viewStart();
+    for(const p of this.particles){const x=(p.wx-start.x)*CELL+p.ox,y=(p.wy-start.y)*CELL+p.oy;ctx.globalAlpha=1-p.age/p.life;ctx.fillStyle=p.color;ctx.fillRect(x,y,p.size,p.size);}
+    for(const f of this.spriteFx){const x=(f.wx-start.x)*CELL,y=(f.wy-start.y)*CELL,index=Math.min(f.frames.length-1,Math.floor(f.age*f.fps));this.drawAnchored(f.frames[index],x,y,1,1.2);}
+    ctx.font='bold 17px ui-sans-serif';ctx.textAlign='center';
+    for(const f of this.floaters){const x=(f.wx-start.x)*CELL+CELL/2,y=(f.wy-start.y)*CELL+6-f.age*30;ctx.globalAlpha=1-f.age/.8;ctx.lineWidth=4;ctx.strokeStyle='#16090b';ctx.strokeText(`−${f.n}`,x,y);ctx.fillStyle=f.color;ctx.fillText(`−${f.n}`,x,y);}
+    ctx.globalAlpha=1;
+  }
+
+  drawLighting() {
+    const ctx=this.ctx,cx=this.canvas.width/2,cy=this.canvas.height/2,flicker=Math.sin(this.time*5.1)*5+Math.sin(this.time*8.3)*3,r=CELL*(5.9+flicker/48);
+    const darkness=ctx.createRadialGradient(cx,cy,CELL*.7,cx,cy,r);darkness.addColorStop(0,'rgba(28,13,10,0)');darkness.addColorStop(.5,'rgba(9,6,10,.10)');darkness.addColorStop(1,'rgba(2,1,3,.78)');ctx.fillStyle=darkness;ctx.fillRect(0,0,this.canvas.width,this.canvas.height);
+    this.drawGlow(cx,cy,'rgba(255,151,60,.11)',CELL*2.8+flicker);
+  }
+  drawVignette(){const ctx=this.ctx,g=ctx.createRadialGradient(this.canvas.width/2,this.canvas.height/2,this.canvas.height*.18,this.canvas.width/2,this.canvas.height/2,this.canvas.width*.68);g.addColorStop(.55,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.58)');ctx.fillStyle=g;ctx.fillRect(0,0,this.canvas.width,this.canvas.height);}
+  viewStart(){return{x:Math.floor(this.cameraX-this.viewportW/2),y:Math.floor(this.cameraY-this.viewportH/2)};}
+  worldToScreen(wx,wy){const s=this.viewStart();return{x:(wx-s.x)*CELL,y:(wy-s.y)*CELL};}
+  screenToWorld(sx,sy){const s=this.viewStart();return{x:s.x+Math.floor(sx/CELL),y:s.y+Math.floor(sy/CELL)};}
 }

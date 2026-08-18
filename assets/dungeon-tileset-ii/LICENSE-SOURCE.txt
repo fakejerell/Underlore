@@ -1,0 +1,12 @@
+DungeonTileset II v1.7
+Creator: 0x72
+Source: https://0x72.itch.io/dungeontileset-ii
+License: Creative Commons Zero v1.0 Universal (CC0 1.0)
+License URL: https://creativecommons.org/publicdomain/zero/1.0/
+
+Source-page verification performed 2026-08-18. The page states: "use this tileset for whatever you like (CC-0)" and identifies the asset license as "Creative Commons Zero v1.0 Universal."
+
+Local changes: A curated subset of individual PNG frames and the supplied atlas/readme files was copied into this directory. Filenames and pixels were not modified. Runtime presentation scales, animates, layers, lights, and tints these images.
+
+Attribution is not required by CC0. Voluntary credit:
+"DungeonTileset II by 0x72 — CC0 1.0"
