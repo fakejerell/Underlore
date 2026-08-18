@@ -22,12 +22,21 @@ const abilities=['bleed','blur','pounce','drain','split','swoop','web','curse','
 export const MONSTERS=Object.fromEntries(monsterNames.map((name,i)=>{const depth=Math.min(10,1+Math.floor(i/4));return [`monster_${i+1}`,{id:`monster_${i+1}`,name,glyph:i===41?'L':String.fromCharCode(97+i%26),hp:5+depth*3+(i%3),atk:1+Math.ceil(depth/2),def:Math.floor(depth/3),xp:2+depth*3,minDepth:Math.max(1,depth-1),maxDepth:Math.min(10,depth+2),ability:abilities[i],flavor:`The ${name} practices ${abilities[i]} on any sentence reckless enough to move.`}]}));
 export const BOSS=MONSTERS.monster_42;
 
-const weaponNames=['bone stylus','margin razors','glib pen','citation spear','binder hammer','serif sabre','quill rapier','index axe','editorial scissors','thesis mace','red pencil','grammar flail','footnote dagger','chapter bow','canon breaker','first-word shard'];
-const armorNames=['gloss rags','binder vest','frontispiece aegis','vellum coat','index mail','dust mantle','citation plate','author mask','spine cuirass','margin cloak','errata helm','folio boots','reader gloves','canon shield','archive crown','blank-page robe'];
+const weaponNames=['bone stylus','margin razors','glib pen','citation spear','binder hammer','serif sabre','quill rapier','index axe','editorial scissors','thesis mace','red pencil','grammar flail','footnote dagger','chapter bow','canon breaker','first-word shard','palimpsest cleaver','librarian mace','vellum katana','syntax waraxe','proofreader bow','redaction knife','chapter hammer','binding spear'];
+const gearNames={
+ head:['author mask','errata helm','archive crown','rubric hood','index circlet','reader cowl','folio helm','redaction visor'],
+ body:['gloss rags','binder vest','vellum coat','index mail','citation plate','spine cuirass','margin cloak','blank-page robe'],
+ hands:['reader gloves','editor gauntlets','binder grips','inkstained wraps','citation claws','proof mitts','margin bracers','scribe hands'],
+ feet:['folio boots','quiet slippers','archive greaves','index sandals','binder sabatons','dustwalk boots','margin shoes','red-line treads']
+};
+const charmNames=['Living Bookmark','Librarian Eye','Silent Bell','Reader Key','Last Footnote','Unwritten Name','Mirror Edition','Ashen Alphabet','Orphan Chapter','False Canon','Original Error','Final Draft'];
 const consumableNames=['minor vial','scholar draught','red-line elixir','ink antidote','memory cordial','revision tonic','bookmark biscuit','proof tea','ash ampoule','echo salt','chapter key','comma bomb','gloss candle','binding thread','eraser dust','author seal'];
-const artifactNames=['First Word','Last Footnote','Unwritten Name','Librarian Eye','Infinite Index','Borrowed Ending','Mirror Edition','Living Bookmark','Silent Bell','Ashen Alphabet','Orphan Chapter','Redacted Crown','False Canon','Reader Key','Original Error','Final Draft'];
-function mkItems(names,kind,base){return names.map((name,i)=>({id:`${kind}_${i+1}`,kind,name,glyph:kind==='weapon'?')':kind==='armor'?'[':kind==='consumable'?'!':'*',desc:`${name}: ${['rescued from a censored shelf','still warm from its previous owner','annotated by an unreliable saint','made for a reader who never arrived'][i%4]}.`,...(kind==='weapon'?{atk:base+i%5}:kind==='armor'?{def:base+i%4}:kind==='consumable'?{heal:6+(i%6)*3}:{value:20+i*5})}));}
-export const ITEMS=Object.fromEntries([...mkItems(weaponNames,'weapon',2),...mkItems(armorNames,'armor',1),...mkItems(consumableNames,'consumable',0),...mkItems(artifactNames,'artifact',0)].map(x=>[x.id,x]));
+const artifactNames=['First Word','Infinite Index','Borrowed Ending','Redacted Crown'];
+const lore=i=>`${['rescued from a censored shelf','still warm from its previous owner','annotated by an unreliable saint','made for a reader who never arrived'][i%4]}.`;
+function mkItems(names,kind,base,slot=null,prefix=kind){return names.map((name,i)=>({id:`${prefix}_${i+1}`,kind,slot:slot||(kind==='weapon'?'weapon':null),tier:1+Math.floor(i/6),combinable:true,name,glyph:kind==='weapon'?')':kind==='armor'?'[':kind==='consumable'?'!':'*',desc:`${name}: ${lore(i)}`,...(kind==='weapon'?{atk:base+i%5}:kind==='armor'?{def:base+i%4,atk:slot==='hands'&&i%3===0?1:0}:kind==='consumable'?{heal:6+(i%6)*3}:{value:20+i*5})}));}
+const armorItems=Object.entries(gearNames).flatMap(([slot,names])=>mkItems(names,'armor',1,slot,`armor_${slot}`));
+const charmItems=mkItems(charmNames,'artifact',0,'charm','charm').map((x,i)=>({...x,atk:i%4===0?1:0,def:i%3===0?1:0}));
+export const ITEMS=Object.fromEntries([...mkItems(weaponNames,'weapon',2),...armorItems,...charmItems,...mkItems(consumableNames,'consumable',0),...mkItems(artifactNames,'artifact',0)].map(x=>[x.id,x]));
 export const AFFIXES=[{name:'Ashen',atk:1},{name:'Patient',def:1},{name:'Redacted',atk:2,def:-1},{name:'Illuminated',def:2},{name:'Hungry',atk:2},{name:'Remembered',hp:4},{name:'Unbound',atk:1,def:1},{name:'First-Edition',atk:2,def:2}];
 export function affixItem(item,rng){const a=rng.pick(AFFIXES);return {...item,instanceId:`${item.id}-${rng.int(1,1e9)}`,name:`${a.name} ${item.name}`,...a,baseId:item.id};}
 export function monsterPoolFor(d){return Object.values(MONSTERS).filter(m=>d>=m.minDepth&&d<=m.maxDepth);}
