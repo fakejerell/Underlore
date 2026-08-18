@@ -1,74 +1,70 @@
-# Underlore Depth & Polish Roadmap
+# Roadmap and Milestone Status
 
-## Current State (2026-08-18)
+This file originally documented the visual-rebuild plan after the first sprite UI was rejected as “too flat, too ugly.” It is retained as a completed/deferred milestone record.
 
-- Playable 48×27 roguelike with complete mechanics
-- 132 Kenney Tiny Dungeon CC0 sprites vendored
-- DOM button grid renderer (17×13 viewport)
-- 42 monsters, 64 items, 10 floors, 100 flavor lines
-- Tests pass, balance tuned (12% completion, 1% floor-1 death)
-- Git: 3 commits
+## Completed in v1
 
-## Problem
+- [x] DOM-independent deterministic engine
+- [x] Complete ten-floor loop, permadeath, victory, and scores
+- [x] 42 monsters, 64 items, eight affixes, five NPC arcs, 100 flavor lines
+- [x] Canvas scene renderer replacing the DOM tile grid
+- [x] Animated hero, monsters, features, and combat effects
+- [x] Smooth camera interpolation
+- [x] Fog, radial lighting, shadows, and visual depth
+- [x] Slash/hit/death effects, particles, damage numbers, and screen shake
+- [x] Procedural offline sound effects
+- [x] Game-first layout with overlay panels
+- [x] Touch buttons, click-adjacent input, keyboard input, and reduced-motion CSS
+- [x] Coherent CC0 visual family with exact local provenance
+- [x] Machine-checked sprite manifest
+- [x] Deterministic tests and integration/security verifier
+- [x] 10,000-run balance simulation
+- [x] Real-browser resource, animation, interaction, and canvas checks
+- [x] Complete public documentation and GitHub publication workflow
 
-**Too flat, too ugly.** DOM tiles can't produce:
-- Sprite animation
-- Particle effects (hits, healing, level-up)
-- Lighting/shadows
-- Screen shake, smooth camera
-- Damage numbers
-- Audio
+## Candidate v1.x improvements
 
-## Phase 1: Canvas Renderer (Priority)
+### Gameplay depth
 
-Replace DOM grid with HTML5 canvas scene renderer.
+- [ ] Authored room templates composed by seeded generation
+- [ ] Distinct floor-five and floor-ten boss mechanics
+- [ ] Secret rooms, vaults, and readable environmental landmarks
+- [ ] Longer NPC dialogue trees and persistent narrative flags
+- [ ] More meaningful artifact behavior beyond inventory flavor
+- [ ] Tactical tile-by-tile simulation in addition to the statistical policy
 
-- [ ] Canvas viewport with sprite batching
-- [ ] Animated sprites (idle, walk, attack for player/enemies)
-- [ ] Smooth camera interpolation
-- [ ] Tile animation (torches, water)
-- [ ] Lighting overlay (torch radius, darkness gradient)
-- [ ] Keep existing game state/engine unchanged
+### Presentation
 
-## Phase 2: Combat Juice
+- [ ] Directional walk/attack animation states
+- [ ] Animated doors and chest interaction states
+- [ ] Floor-specific palettes and environmental effects
+- [ ] Positional ambient loops with separate music/SFX controls
+- [ ] Boss introductions and floor transitions
+- [ ] Capture and publish an optimized gameplay GIF/video
 
-- [ ] Hit particles (slash fx, blood spray, sparks)
-- [ ] Damage numbers (float up, fade out)
-- [ ] Screen shake on hits
-- [ ] Health bar animations
-- [ ] Item pickup particles
-- [ ] Level-up burst effect
+### Accessibility and mobile
 
-## Phase 3: Audio
+- [ ] Swipe-to-move gestures
+- [ ] Explicit high-contrast and color-vision modes
+- [ ] More complete screen-reader narration of nearby state
+- [ ] Configurable animation intensity beyond OS reduced-motion
+- [ ] Mobile landscape layout and safe-area testing
 
-- [ ] Combat sfx (hit, miss, crit, death)
-- [ ] Ambient loops per floor theme
-- [ ] UI feedback sounds (equip, use, descend)
-- [ ] Keep game fully offline (vendor all audio)
+### Engineering
 
-## Phase 4: Content Expansion
+- [ ] Split minified one-line legacy UI/CSS sources into maintainable formatted modules
+- [ ] Add Playwright browser tests in CI
+- [ ] Add screenshot regression baselines after a reliable image-analysis path exists
+- [ ] Development-time Tiled JSON import for authored templates
+- [ ] Add a release archive and changelog automation
 
-Already meets base thresholds but can go deeper:
-
-- [ ] 20 more monsters (total 62)
-- [ ] 30 more items (total 94)
-- [ ] 5 more floor themes (total 15)
-- [ ] 10 more NPC encounters (total 15)
-- [ ] Boss encounters on floors 5 and 10
-- [ ] Secret rooms and treasure vaults
-
-## Phase 5: Mobile & Accessibility
-
-- [ ] Touch gesture controls (swipe to move)
-- [ ] Larger tap targets
-- [ ] Contrast/colorblind modes
-- [ ] Screen reader labels
-- [ ] Reduced motion mode
-
-## Non-Goals (v1)
+## Non-goals unless product direction changes
 
 - Multiplayer
-- Save/load (permadeath is the design)
-- Procedural music
-- 3D renderer
-- Mobile app wrapper
+- Mandatory accounts or cloud saves
+- Runtime AI calls
+- Runtime asset/CDN dependencies
+- 3D rendering
+- Native mobile wrapper
+
+The central constraint remains: Underlore should be cloneable, auditable, and playable offline with a current Node installation and a browser.

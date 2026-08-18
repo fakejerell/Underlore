@@ -1,4 +1,19 @@
 {
-  "name":"underlore","version":"1.0.0","type":"module","private":true,
-  "scripts":{"start":"node server.js","test":"node --test test/*.test.js","simulate":"node tools/simulate.js 10000","verify":"node tools/verify.js"}
+  "name": "underlore",
+  "version": "1.0.0",
+  "description": "A deterministic offline browser roguelike set beneath a forbidden library.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "repository": "https://github.com/fakejerell/Underlore",
+  "homepage": "https://fakejerell.github.io/Underlore/",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js",
+    "simulate": "node tools/simulate.js 10000",
+    "verify": "node tools/verify.js"
+  }
 }

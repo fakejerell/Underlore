@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Syntax check
+        run: for file in src/*.js; do node --check "$file"; done
+      - name: Deterministic tests
+        run: npm test
+      - name: Integration and security verifier
+        run: npm run verify
+      - name: 10,000-seed balance regression
+        run: npm run simulate
+      - name: Whitespace errors
+        run: git diff --check
