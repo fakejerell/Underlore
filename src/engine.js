@@ -1,23 +1,34 @@
-// engine.js — Underlore's deterministic core. No network, no clock, no DOM.
-// Given a seed and a command string, the engine always produces the same
-// outcome. The Chronicler (ai.js) decorates events; the engine decides facts.
+// Deterministic game engine: no DOM, network, or clock.
+import {RNG,randomSeed,hashString} from './rng.js';
+import {generateMap,MAP_W,MAP_H} from './mapgen.js';
+import {rollDice} from './dice.js';
+import {TILE,FLOORS,PLAYER_START,MONSTERS,ITEMS,monsterPoolFor,itemPoolFor,affixItem,NPCS,ECHO_LINES} from './data.js';
+export const VERSION='1.0.0',MAX_DEPTH=10;
+export {MAP_W,MAP_H};
+const at=(a,x,y)=>a.find(o=>o.x===x&&o.y===y);
+const key=(x,y)=>`${x},${y}`;
+export const inBounds=(x,y)=>x>=0&&y>=0&&x<MAP_W&&y<MAP_H;
+export const dist=(a,b)=>Math.max(Math.abs(a.x-b.x),Math.abs(a.y-b.y));
+export const totalAtk=p=>p.atk+(p.equipment.weapon?.atk||0);
+export const totalDef=p=>p.def+(p.equipment.armor?.def||0);
 
-import { RNG, randomSeed, hashString } from './rng.js';
-import { generateMap, MAP_W, MAP_H, MapGenError } from './mapgen.js';
-import { rollDice } from './dice.js';
-import { TILE, TILE_GLYPH, FLOORS, MONSTERS, BOSS, ITEMS, monsterPoolFor, itemPoolFor } from './data.js';
-
-export const VERSION = '0.1.0';
-export const MAX_DEPTH = 5;
-export { MAP_W, MAP_H };
-
-export class EngineError extends Error {
-  constructor(msg) { super(msg); this.name = 'EngineError'; }
+export class Game{
+ constructor(seed=randomSeed()){this.seed=typeof seed==='string'?hashString(seed):seed>>>0;this.rng=new RNG(this.seed);this.turn=0;this.depth=1;this.score=0;this.status='playing';this.flags=[];this.log=[];this.player={...PLAYER_START,x:0,y:0,inventory:[],equipment:{weapon:null,armor:null}};this.highlights=new Set();this.explored=new Set();this._makeFloor();this.say('welcome');}
+ say(type,extra=''){const lines=ECHO_LINES[type]||ECHO_LINES.event;const line=extra||this.rng.pick(lines);this.log.unshift(line);this.log=this.log.slice(0,100);return line;}
+ _makeFloor(){let map;for(let n=0;n<30;n++){try{map=generateMap(this.rng);break;}catch{}}if(!map)throw Error('map generation failed');this.map=map;[this.player.x,this.player.y]=map.start;this.monsters=[];this.items=[];this.npc=null;const open=map.floors.filter(([x,y])=>dist({x,y},this.player)>5&&map.grid[y*map.width+x]===TILE.FLOOR);this.rng.shuffle(open);const pool=monsterPoolFor(this.depth);for(let i=0;i<Math.min(open.length,4+this.depth);i++){const base=this.rng.pick(pool);this.monsters.push({...base,uid:`m${this.depth}-${i}`,hp:base.hp,x:open[i][0],y:open[i][1]});}const ip=itemPoolFor(this.depth);for(let i=0;i<Math.min(3,open.length-this.monsters.length);i++){const [x,y]=open[open.length-1-i];this.items.push({...affixItem(this.rng.pick(ip),this.rng),x,y});}if(this.depth%2===0&&open.length){const n=NPCS[(this.depth/2-1)%NPCS.length];const [x,y]=open[Math.floor(open.length/2)];this.npc={...n,x,y,stage:0};}this.computeFov();}
+ tile(x,y){return !inBounds(x,y)?TILE.WALL:this.map.grid[y*this.map.width+x];}
+ blocks(x,y){return this.tile(x,y)===TILE.WALL||Boolean(at(this.monsters,x,y));}
+ lineVisible(x0,y0,x1,y1){let dx=Math.abs(x1-x0),sx=x0<x1?1:-1,dy=-Math.abs(y1-y0),sy=y0<y1?1:-1,err=dx+dy;while(true){if(x0===x1&&y0===y1)return true;if(!(x0===this.player.x&&y0===this.player.y)&&this.tile(x0,y0)===TILE.WALL)return false;const e2=2*err;if(e2>=dy){err+=dy;x0+=sx;}if(e2<=dx){err+=dx;y0+=sy;}}}
+ computeFov(){this.visible=new Set();for(let y=Math.max(0,this.player.y-this.player.sight);y<=Math.min(MAP_H-1,this.player.y+this.player.sight);y++)for(let x=Math.max(0,this.player.x-this.player.sight);x<=Math.min(MAP_W-1,this.player.x+this.player.sight);x++){if(Math.hypot(x-this.player.x,y-this.player.y)<=this.player.sight&&this.lineVisible(this.player.x,this.player.y,x,y)){this.visible.add(key(x,y));this.explored.add(key(x,y));}}}
+ command(cmd){if(this.status!=='playing')return {ok:false,reason:this.status};const dirs={w:[0,-1],arrowup:[0,-1],s:[0,1],arrowdown:[0,1],a:[-1,0],arrowleft:[-1,0],d:[1,0],arrowright:[1,0],'.':[0,0]};const d=dirs[String(cmd).toLowerCase()];if(!d)return {ok:false,reason:'unknown'};const result=this.move(d[0],d[1]);if(result.ok){this.turn++;this._monsterTurns();this._randomEvent();this.computeFov();}return result;}
+ move(dx,dy){const x=this.player.x+dx,y=this.player.y+dy;if(!inBounds(x,y)||this.tile(x,y)===TILE.WALL)return {ok:false,reason:'blocked'};const m=at(this.monsters,x,y);if(m){this._fight(m);return {ok:true,type:'combat'};}this.player.x=x;this.player.y=y;const item=at(this.items,x,y);if(item)this.pickup(item);if(this.npc?.x===x&&this.npc?.y===y)return {ok:true,type:'npc',npc:this.npc};if(this.tile(x,y)===TILE.STAIRS_DOWN)return this.descend();return {ok:true,type:'move'};}
+ _fight(m){const raw=rollDice(this.rng,`1d6+${totalAtk(this.player)}`),dmg=Math.max(1,raw-m.def);m.hp-=dmg;this.say('attack',`You roll 1d6+${totalAtk(this.player)} = ${raw}; ${m.name} takes ${dmg}.`);if(m.hp<=0){this.monsters=this.monsters.filter(x=>x!==m);this.score+=m.xp;this.say('kill',`${m.name} collapses into loose letters.`);if(this.rng.chance(.35))this.items.push({...affixItem(this.rng.pick(itemPoolFor(this.depth)),this.rng),x:m.x,y:m.y});}}
+ _monsterTurns(){for(const m of [...this.monsters]){if(dist(m,this.player)<=1){const raw=rollDice(this.rng,`1d4+${m.atk}`),dmg=Math.max(0,raw-totalDef(this.player));this.player.hp-=dmg;this.say('hurt',`${m.name} rolls 1d4+${m.atk} = ${raw}; armor blocks ${totalDef(this.player)}; you take ${dmg}.`);if(this.player.hp<=0){this.player.hp=0;this.status='dead';this.say('death');break;}}else if(dist(m,this.player)<=7){const dx=Math.sign(this.player.x-m.x),dy=Math.sign(this.player.y-m.y);const options=Math.abs(this.player.x-m.x)>Math.abs(this.player.y-m.y)?[[dx,0],[0,dy]]:[[0,dy],[dx,0]];for(const [ox,oy] of options){const nx=m.x+ox,ny=m.y+oy;if(this.tile(nx,ny)!==TILE.WALL&&!at(this.monsters,nx,ny)&&(nx!==this.player.x||ny!==this.player.y)){m.x=nx;m.y=ny;break;}}}}}
+ pickup(item){this.items=this.items.filter(x=>x!==item);this.player.inventory.push(item);this.say('pickup',`Picked up ${item.name}.`);}
+ use(i){const item=this.player.inventory[i];if(!item)return false;if(item.kind==='consumable'){const before=this.player.hp;this.player.hp=Math.min(this.player.maxHp,this.player.hp+(item.heal||0));this.player.inventory.splice(i,1);this.say('event',`${item.name} restores ${this.player.hp-before} HP.`);return true;}if(item.kind==='weapon'||item.kind==='armor'){const slot=item.kind,old=this.player.equipment[slot];this.player.equipment[slot]=item;this.player.inventory.splice(i,1);if(old)this.player.inventory.push(old);this.say('event',`Equipped ${item.name}.`);return true;}return false;}
+ talk(choiceIndex){if(!this.npc)return false;const c=this.npc.choices[choiceIndex];if(!c)return false;const e=c.effect||{};if(e.maxHp){this.player.maxHp=Math.max(1,this.player.maxHp+e.maxHp);this.player.hp=Math.min(this.player.maxHp,this.player.hp+Math.max(0,e.maxHp));}if(e.atk)this.player.atk+=e.atk;if(e.def)this.player.def+=e.def;if(e.heal)this.player.hp=Math.min(this.player.maxHp,this.player.hp+e.heal);if(e.score)this.score+=e.score;if(e.flag)this.flags.push(e.flag);this.say('event',c.result);this.npc=null;return true;}
+ descend(){if(this.depth>=MAX_DEPTH){this.status='won';this.score+=1000;this.say('victory');return {ok:true,type:'victory'};}this.depth++;this.score+=this.depth*20;this._makeFloor();this.say('descend',`You descend to ${FLOORS[this.depth-1].name}. ${FLOORS[this.depth-1].lore}`);return {ok:true,type:'descend'};}
+ _randomEvent(){if(!this.rng.chance(.035))return;const n=this.rng.int(1,4);if(n===1){const h=Math.min(4,this.player.maxHp-this.player.hp);this.player.hp+=h;this.say('event',`A remembered kindness restores ${h} HP.`);}else if(n===2){this.score+=10;this.say('event','A loose annotation names a hidden truth. +10 score.');}else this.say('event');}
+ snapshot(){return {seed:this.seed,turn:this.turn,depth:this.depth,score:this.score,status:this.status,player:this.player,flags:this.flags};}
 }
-
-// ——— helpers ———
-const idx = (x, y) => y * MAP_W + x;
-export const inBounds = (x, y) => x >= 0 && y >= 0 && x < MAP_W && y < MAP_H;
-const dist = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
-export function distB(a, b) { return Math.max(Math.abs(a.x - b.x), | Math.abs(a.y - b.y)); }
-export function distC(a, b) { return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)); }
+export function createGame(seed){return new Game(seed);}

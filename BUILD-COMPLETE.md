@@ -1,0 +1,71 @@
+# Underlore — Build Complete
+
+Underlore is a fully offline, zero-dependency browser roguelike. Content is generated at build time and stored in structured JavaScript; the game makes no runtime API or CDN calls.
+
+## Run
+
+```bash
+npm start
+# open http://127.0.0.1:8765
+```
+
+## Verify
+
+```bash
+npm test          # deterministic core tests
+npm run simulate  # 10,000 seeded balance runs
+npm run verify    # asset/server/content/negative-control checks
+```
+
+## Implemented
+
+- Turn-based 48×27 dungeon; WASD, arrows, click-adjacent, and wait controls.
+- Seeded cellular-cave generation with largest-region pruning and reachable stairs.
+- Raycast field-of-view with visible, remembered, and hidden states.
+- Inventory, weapon/armor equipment, consumables, procedural item affixes, and combat drops.
+- Transparent dice log: attack roll, armor, and damage are shown.
+- Ten floor themes with room lore and a First Word meta-narrative.
+- Five recurring NPC encounters with multi-choice consequences and run flags.
+- Permadeath, win state, score, and localStorage high-score table.
+- Random events, responsive premium dark UI, offline static server.
+
+## Content inventory (machine-checked)
+
+- Monsters: 42 (minimum 40)
+- Base items: 64 (16 each: weapon, armor, consumable, artifact; minimum 60)
+- Procedural affixes: 8
+- Floor themes: 10
+- NPC arcs: 5 with two choices each
+- Flavor lines: 100 (minimum 80)
+
+## Balance evidence
+
+`node tools/simulate.js 10000`, seeds 1–10000:
+
+| Floor | Entered | Deaths | Conditional death |
+|---:|---:|---:|---:|
+| 1 | 10000 | 102 | 1.02% |
+| 2 | 9898 | 159 | 1.61% |
+| 3 | 9739 | 221 | 2.27% |
+| 4 | 9518 | 376 | 3.95% |
+| 5 | 9142 | 856 | 9.36% |
+| 6 | 8286 | 2680 | 32.34% |
+| 7 | 5606 | 945 | 16.86% |
+| 8 | 4661 | 1189 | 25.51% |
+| 9 | 3472 | 1206 | 34.74% |
+| 10 | 2266 | 1052 | 46.43% |
+
+Completions: 1214/10000 (12.14%). Floor-1 death is below 5%; floor-10 completion is uncommon but reproducible.
+
+## Verification evidence
+
+- `npm test`: 7 tests passed; 0 failed.
+- Tests cover content thresholds, bounded deterministic dice, 50 generated maps, deterministic replay, equipment/consumables, NPC consequences, and permadeath.
+- `npm run verify`: 7 checks passed.
+- Verifier constructs 100 seeded games, checks browser assets, boots the real HTTP server, fetches UI/modules, and runs a deliberate path-traversal negative control (expected 404).
+
+## Known gaps
+
+- Balance bot is a statistical policy model rather than a full tile-by-tile tactical player; it measures floor pressure and build effects, not pathfinding skill.
+- Browser DOM/server shell is exercised headlessly; visual polish was not screenshot-reviewed because vision tooling is unreliable in this environment.
+- NPC arcs are compact two-choice encounters rather than long dialogue trees.
