@@ -19,6 +19,10 @@ npm run verify    # asset/server/content/negative-control checks
 
 ## Implemented
 
+- **Sprite-based RPG presentation** using 132 vendored Kenney Tiny Dungeon tiles (CC0): characters, monsters, terrain, loot, equipment, and dungeon features.
+- **Readable 17×13 camera viewport** replaces the original full-map ASCII wall; unseen/remembered/visible states remain distinct.
+- **RPG HUD** with portrait, level/renown, health and XP bars, attack/defense/sight stats, equipment slots, item cards, ten-stage quest tracker, enemy health bars, and Hall of Lost Readers.
+- **Guided onboarding** explains movement, combat, equipment, and the objective; mobile directional controls support touch play.
 - Turn-based 48×27 dungeon; WASD, arrows, click-adjacent, and wait controls.
 - Seeded cellular-cave generation with largest-region pruning and reachable stairs.
 - Raycast field-of-view with visible, remembered, and hidden states.
@@ -61,6 +65,8 @@ Completions: 1214/10000 (12.14%). Floor-1 death is below 5%; floor-10 completion
 
 - `npm test`: 7 tests passed; 0 failed.
 - Tests cover content thresholds, bounded deterministic dice, 50 generated maps, deterministic replay, equipment/consumables, NPC consequences, and permadeath.
+- Real browser verification at 1470×802 confirmed 221 rendered viewport tiles, valid sprite/portrait image dimensions, populated RPG stats/quest UI, working onboarding dialog, keyboard movement, live rerender, and no undefined resource requests.
+- Vendored art audit: 132 Kenney Tiny Dungeon PNG tiles; `LICENSE.txt` confirms Creative Commons Zero (CC0), free for commercial use and redistribution.
 - `npm run verify`: 7 checks passed.
 - Verifier constructs 100 seeded games, checks browser assets, boots the real HTTP server, fetches UI/modules, and runs a deliberate path-traversal negative control (expected 404).
 

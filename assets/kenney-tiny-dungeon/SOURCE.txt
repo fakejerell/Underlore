@@ -1,0 +1,5 @@
+Source: https://kenney.nl/assets/tiny-dungeon
+Pack: Tiny Dungeon 1.0
+Author: Kenney
+License: CC0 1.0 public domain dedication
+Vendored: 2026-08-18
