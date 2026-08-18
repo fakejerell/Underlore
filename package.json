@@ -1,6 +1,6 @@
 {
   "name": "underlore",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A deterministic offline browser roguelike set beneath a forbidden library.",
   "type": "module",
   "private": true,
